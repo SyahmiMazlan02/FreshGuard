@@ -1,9 +1,9 @@
 /* FreshGuard PWA service worker. Paths are deliberately relative, so GitHub Pages
  * https://username.github.io/freshguard/ and localhost subfolders both work. */
-const CACHE_NAME = 'freshguard-pwa-2026-12-01-nodemcu-mobile-v1';
+const CACHE_NAME = 'freshguard-pwa-2026-12-01-nodemcu-mobile-onesignal-v2';
 const INDEX_URL = new URL('./index.html', self.registration.scope).href;
 const APP_SHELL = [
-  './', './index.html', './manifest.webmanifest', './firebase-config.js',
+  './', './index.html', './manifest.webmanifest', './firebase-config.js', './onesignal-config.js',
   './icons/icon-192.png', './icons/icon-512.png',
   './icons/icon-512-maskable.png', './icons/apple-touch-icon.png'
 ].map((path) => new URL(path, self.registration.scope).href);
