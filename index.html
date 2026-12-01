@@ -135,6 +135,7 @@ svg{max-width:100%}
   box-shadow:0 2px 8px #0002}
 </style><script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
 <script src="./onesignal-config.js" defer></script>
+<script src="./freshguard-notify.js" defer></script>
 </head><body><div id="app"><main id="v"></main>
 <nav id="nav"></nav></div>
 <!-- Firebase Web SDK: compat supports existing FreshGuard classic JS code. -->
@@ -169,7 +170,7 @@ function beep(f,t,d){if(!AC)return;var o=AC.createOscillator(),g=AC.createGain()
 function alarm(k,d){unlock();if(!AC)return;if(k==="high"){if(d)LA[d.id]=Date.now();for(var i=0;i<6;i++){beep(880,i*.4,.18);beep(1175,i*.4+.2,.18)}if(navigator.vibrate)navigator.vibrate([300,150,300,150,300])}else{beep(660,0,.2);beep(660,.35,.2);if(navigator.vibrate)navigator.vibrate([200,100,200])}}
 function push(d,v){d.ppm=Math.round(v);if(S.rt){d.h.push(d.ppm);if(d.h.length>40)d.h.shift()}d.last=now();if(d.conn)rec(d,d.ppm);var s=stat(d.ppm);
 if(s[0]!==d.st){d.st=s[0];S.notes.unshift({t:s[0],demo:d.demo,ts:Date.now(),ti:d.name+": "+s[1],m:d.ppm+" ppm. "+s[2],at:d.last});
-if(S.notif&&s[0]!=="ok"&&window.Notification&&Notification.permission==="granted")new Notification("FreshGuard: "+d.name+" - "+s[1],{body:d.ppm+" ppm"});
+if(S.notif&&!d.demo&&s[0]!=="ok"&&window.Notification&&Notification.permission==="granted")new Notification("FreshGuard: "+d.name+" - "+s[1],{body:d.ppm+" ppm"});
 if(S.snd&&s[0]!=="ok")alarm(s[0],d)}
 if(S.snd&&d.st==="high"&&Date.now()-(LA[d.id]||0)>20000)alarm("high",d);save(true)}
 function chart(a,w,h,xl){var n=a.length;if(n<2)return '<div class="sm" style="padding:40px;text-align:center">Belum ada data</div>';var L=30,H=h-26,W=w-L-6,y=function(v){return 6+H-Math.min(v,400)/400*H},p=a.map(function(v,i){return(L+i/(n-1)*W).toFixed(1)+","+y(v).toFixed(1)}),g="";
@@ -206,6 +207,12 @@ function go(v){S.view=v;S.play=true;render()}
 // Phone PWA -> Firebase Realtime Database -> ESP8266 Wi-Fi -> RGB LED.
 // These are demo commands, never actual sensor readings.
 var FG_ACK_REF = null, FG_ACK = 'Waiting for ESP8266 acknowledgement', FG_COMMAND = 'Choose a colour';
+var FG_PUSH_STATUS = 'Notifikasi OneSignal belum diuji.';
+function fgShowPushStatus(value){
+  FG_PUSH_STATUS = value;
+  var el=document.getElementById('fg-push-status');
+  if(el)el.textContent=value;
+}
 function fgListenForAck(uid) {
   if (FG_ACK_REF) { FG_ACK_REF.off(); FG_ACK_REF = null; }
   FG_ACK = 'Waiting for ESP8266 acknowledgement';
@@ -227,21 +234,37 @@ function fgSendMobileColour(k) {
   if (!colour) return;
   if (!FBRT || !FB || !FB.currentUser || !S.me) {
     FG_COMMAND = 'Firebase Realtime Database not configured or user not signed in';
-    return;
+    return Promise.resolve(false);
   }
   FG_COMMAND = 'Sending ' + colour + ' to Firebase…';
-  FBRT.ref('ledCommands/' + S.me + '/color').set(colour).then(function() {
+  return FBRT.ref('ledCommands/' + S.me + '/color').set(colour).then(function() {
     FG_COMMAND = colour + ' saved to Firebase. ESP8266 should follow over Wi-Fi.';
     var el = document.getElementById('fg-mobile-send');
     if (el) el.textContent = FG_COMMAND;
+    return true;
   }).catch(function(error) {
     FG_COMMAND = 'Firebase command failed: ' + error.message;
     var el = document.getElementById('fg-mobile-send');
     if (el) el.textContent = FG_COMMAND;
     console.error('FreshGuard RGB send failed',error);
+    return false;
   });
 }
-function simLvl(k){var d=D[S.sel];if(!d||!d.demo)return;d.tg=k==="ok"?Math.max(60,S.warn-60):k==="warn"?Math.round((S.warn+S.high)/2):S.high+50;push(d,d.tg);fgSendMobileColour(k);render()}
+function simLvl(k){
+  var d=D[S.sel];
+  if(!d||!d.demo)return;
+  d.tg=k==="ok"?Math.max(60,S.warn-60):k==="warn"?Math.round((S.warn+S.high)/2):S.high+50;
+  push(d,d.tg);
+  // First write the demo LED command to Firebase as before.
+  // Only send the cloud push after the Firebase command was accepted.
+  fgSendMobileColour(k).then(function(sent){
+    if(!sent || k==="ok" || !S.notif)return;
+    if(typeof window.fgPushNotify==="function"){
+      window.fgPushNotify(k==="warn"?"WARNING":"DANGER");
+    }
+  });
+  render();
+}
 function simRnd(){S.rnd=!S.rnd;if(S.rnd)D.forEach(function(d){d.tg=null});render()}
 function simUI(d){
 var c={ok:"#2ecc40",warn:"#ffc107",high:"#ff3b30"}[d.st];
@@ -253,6 +276,7 @@ return '<div class="card">'+
 '<div class="sm" style="margin-top:10px"><b>NodeMCU ESP8266 (Wi-Fi mobile control)</b><div>Tekan Hijau, Kuning atau Merah. Aplikasi menghantar arahan melalui Firebase. ESP8266 mesti dihidupkan dan tersambung Wi-Fi/internet. Tiada kabel telefon-ke-ESP diperlukan.</div></div>'+
 '<div class="sm" id="fg-mobile-send" style="margin-top:7px">'+esc(FG_COMMAND)+'</div>'+
 '<div class="sm" id="fg-mobile-ack" style="margin-top:7px">'+esc(FG_ACK)+'</div>'+
+'<div class="sm" id="fg-push-status" style="margin-top:7px">'+esc(FG_PUSH_STATUS)+'</div>'+
 '</div>'}
 function sw(k){return '<button class="sw'+(S[k]?" on":"")+'" onclick="tg(\''+k+'\')"></button>'}
 var ICN={home:'<path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>',live:'<path d="M2 12h4l3-8 4 16 3-8h6"/>',hist:'<path d="M6 20V10M12 20V4M18 20v-7"/>',notif:'<path d="M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 21h4"/>',set:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>'};
@@ -285,7 +309,7 @@ th='<div class="row"><span>Warning</span><input type="number" value="'+S.warn+'"
 nm='<input style="width:100%" value="'+esc(S.user)+'" onchange="setUser(this.value)">',
 ts='<div class="row" style="gap:8px"><button class="btn o" onclick="alarm(\'warn\')">Uji kuning</button><button class="btn o" onclick="alarm(\'high\')">Uji merah</button></div>',
 ab='<img src="'+WM+'" alt="FreshGuard" style="max-width:100%;height:52px;object-fit:contain;background:#fbfaf6;border-radius:10px;padding:4px"><div class="sm" style="margin-top:8px">v2.0 – Smart gas monitoring for fresher food storage.</div>';
-return bar("Settings")+'<div class="pad">'+mas("set")+acc("📶","Container Device","dev",dl)+acc("🔔","Alert Threshold","thr",th)+acc("👤","Nama anda","nm",nm)+trow("🔔","App Notifications","","notif")+acc("🔔","Push Notification (OneSignal)","push",'<div class="sm" style="margin-bottom:8px">Terima amaran pada telefon apabila app diminimumkan atau ditutup, selepas subscribe.</div><button class="btn" onclick="fgEnablePush()">🔔 Aktifkan Push Notification</button><div class="sm" style="margin-top:8px">Untuk ujian: hantar Test Notification dari OneSignal Dashboard.</div>')+trow("🔊","Bunyi Amaran","Kuning dan merah (app perlu terbuka)","snd")+acc("🎵","Uji Bunyi","ts",ts)+acc("🌐","Language","lang",langBtns())+trow("🧪","Demo Mode","Simulated devices and data. Turn off to remove all demo data.","test","testMode()")+acc("♻️","Reset demo data","rd",'<button class="btn o" onclick="resetDemo()">Reset</button>')+acc("🗑️","Padam Data","dt",'<button class="btn o" onclick="clr()">Padam sejarah</button>')+acc("🥗","Maklumat Bekas","fd",fd())+acc("📋","Soal selidik","qs",'<button class="btn o" onclick="redo()">Ubah jawapan</button>')+acc("ℹ️","About FreshGuard","ab",ab)+'<button class="btn" style="margin-top:10px" onclick="ask()">Log Out / Exit</button>'+'</div><div class="leafbg"></div>'}};
+return bar("Settings")+'<div class="pad">'+mas("set")+acc("📶","Container Device","dev",dl)+acc("🔔","Alert Threshold","thr",th)+acc("👤","Nama anda","nm",nm)+trow("🔔","App Notifications","","notif")+acc("🔔","Push Notification (OneSignal)","push",'<div class="sm" style="margin-bottom:8px">Terima amaran pada telefon apabila app diminimumkan atau ditutup, selepas subscribe.</div><button class="btn" onclick="fgEnablePush()">🔔 Aktifkan Push Notification</button><button class="btn o" style="margin-top:8px" onclick="fgSetWorkerUrl()">🔗 Tetapkan URL Cloudflare Worker</button><div class="sm" style="margin-top:8px">Ujian automatik: buka Monitor → Mod Ujian, kemudian tekan Kuning atau Merah. Setiap telefon perlu tetapkan URL Worker sekali.</div>')+trow("🔊","Bunyi Amaran","Kuning dan merah (app perlu terbuka)","snd")+acc("🎵","Uji Bunyi","ts",ts)+acc("🌐","Language","lang",langBtns())+trow("🧪","Demo Mode","Simulated devices and data. Turn off to remove all demo data.","test","testMode()")+acc("♻️","Reset demo data","rd",'<button class="btn o" onclick="resetDemo()">Reset</button>')+acc("🗑️","Padam Data","dt",'<button class="btn o" onclick="clr()">Padam sejarah</button>')+acc("🥗","Maklumat Bekas","fd",fd())+acc("📋","Soal selidik","qs",'<button class="btn o" onclick="redo()">Ubah jawapan</button>')+acc("ℹ️","About FreshGuard","ab",ab)+'<button class="btn" style="margin-top:10px" onclick="ask()">Log Out / Exit</button>'+'</div><div class="leafbg"></div>'}};
 var TABS=[["home","Home"],["live","Monitor"],["hist","History"],["notif","Alerts"],["set","Settings"]],MK={home:"home",live:"mon",hist:"hist",notif:"alert",set:"set"};
 var CAT='<svg class="cat" viewBox="0 0 200 190" aria-label="FreshGuard cat"><g stroke="#0E7A3A" stroke-width="4.5" stroke-linejoin="round"><g class="ear"><path d="M34 72L26 20Q52 26 76 48Z" fill="#fff"/><path d="M40 60L37 34Q50 38 62 50Z" fill="#f9b8b8" stroke="none"/></g><g class="ear" style="animation-delay:1.6s"><path d="M166 72L174 20Q148 26 124 48Z" fill="#fff"/><path d="M160 60L163 34Q150 38 138 50Z" fill="#f9b8b8" stroke="none"/></g><ellipse cx="100" cy="102" rx="78" ry="62" fill="#fff"/><path d="M102 42Q140 28 166 52Q132 68 102 42Z" fill="#4CAF50"/></g><g fill="#0b3d1e"><ellipse class="eL" cx="70" cy="104" rx="8" ry="10"/><g class="eR"><ellipse cx="130" cy="104" rx="8" ry="10"/><circle cx="133" cy="100" r="3" fill="#fff"/></g></g><circle cx="73" cy="100" r="3" fill="#fff"/><path class="wk" d="M117 107Q130 91 143 107" fill="none" stroke="#0b3d1e" stroke-width="5.5" stroke-linecap="round"/><ellipse cx="50" cy="126" rx="12" ry="7" fill="#f9b8b8" opacity=".85"/><ellipse cx="150" cy="126" rx="12" ry="7" fill="#f9b8b8" opacity=".85"/><ellipse cx="100" cy="117" rx="4.5" ry="3.2" fill="#e98a8a"/><path d="M87 125Q100 150 113 125Z" fill="#E53935" stroke="#0b3d1e" stroke-width="3" stroke-linejoin="round"/><g stroke="#0b3d1e" stroke-width="2.2" stroke-linecap="round"><path d="M26 112L8 108M26 120L8 124M174 112L192 108M174 120L192 124"/></g><path d="M70 152Q100 170 130 152" stroke="#4CAF50" stroke-width="9" fill="none" stroke-linecap="round"/><ellipse cx="100" cy="163" rx="10" ry="6.5" fill="#4CAF50" stroke="#0E7A3A" stroke-width="2" transform="rotate(-30 100 163)"/><g fill="#fff" stroke="#0E7A3A" stroke-width="4.5"><ellipse cx="66" cy="176" rx="26" ry="13"/><ellipse cx="134" cy="176" rx="26" ry="13"/></g></svg>';
 var SCD={ok:{cat:SK.ok,ic:SI.ok,l:"HIJAU",t:"Makanan nampak OK",s:"Not proof of food safety."},warn:{cat:SK.warn,ic:SI.warn,l:"KUNING",t:"Perlu diperiksa",s:"Check storage and uncertainty."},high:{cat:SK.bad,ic:SI.bad,l:"MERAH",t:"Kemungkinan rosak",s:"Do not eat if in doubt."},unk:{cat:M.mon,ic:"",l:"TIDAK DIKETAHUI",t:"❔ Unknown",s:"No data - not green."}};
@@ -340,6 +364,7 @@ async function enter(u){
  ENTERING_UID=u.uid;
  try{
   S.me=u.uid;load();fgListenForAck(S.me);
+  if(typeof window.fgPushLogin === 'function')window.fgPushLogin(u.uid);
   var snap=await FBDB.collection("users").doc(u.uid).get();
   var p=snap.exists?snap.data():{};
   S.lang=p.lang||S.lang;try{localStorage.setItem("fg_lang",S.lang)}catch(x){}
@@ -369,6 +394,11 @@ async function forgot(){
 }
 function toAuth(){S.stage="auth";newHc();render()}
 async function logout(){
+ // Unlink this browser subscription from the Firebase user when logging out.
+ if(typeof window.fgPushLogout==='function'){
+   try{await Promise.race([window.fgPushLogout(),new Promise(function(r){setTimeout(r,4000)})]);}
+   catch(e){console.warn('OneSignal logout:',e)}
+ }
  fgListenForAck(null);
  clearTimeout(CLOUD_TIMER);S.me=null;S.pend=null;D=[];S.notes=[];S.stage="auth";S.mode="log";newHc();render();
  if(FB)try{await FB.signOut()}catch(e){console.error(e)}
