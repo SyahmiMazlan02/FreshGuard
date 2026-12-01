@@ -1,0 +1,16 @@
+{
+  "rules": {
+    "ledCommands": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        "color": {
+          ".validate": "newData.isString() && (newData.val() === 'GREEN' || newData.val() === 'YELLOW' || newData.val() === 'RED')"
+        },
+        "ack": {
+          ".validate": "newData.isString() && (newData.val() === 'GREEN' || newData.val() === 'YELLOW' || newData.val() === 'RED')"
+        }
+      }
+    }
+  }
+}

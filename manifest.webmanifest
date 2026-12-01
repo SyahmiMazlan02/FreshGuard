@@ -1,0 +1,32 @@
+{
+  "id": "./",
+  "name": "FreshGuard – Smart Food Freshness Monitor",
+  "short_name": "FreshGuard",
+  "description": "FreshGuard prototype PWA: mobile test-mode controls NodeMCU ESP8266 RGB LED over Wi-Fi via Firebase Realtime Database. No gas sensor.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f8f0",
+  "theme_color": "#0e7a3a",
+  "lang": "ms",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
